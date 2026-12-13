@@ -172,7 +172,7 @@ source .venv/bin/activate
 ### 4. Install dependencies
 
 ```bash
-python -m pip install typer rich pydantic httpx pytest
+python -m pip install -r requirements.txt
 ```
 
 ### 5. Install and configure Ollama
