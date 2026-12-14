@@ -1,4 +1,5 @@
 
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -29,7 +30,23 @@ COMMAND_PROFILES = {
         "--format=csv,noheader,nounits",
     ),
     "lspci": (),
+    "dmidecode": ("-t", "memory"),
 }
+
+# Commands that need root. They run as `sudo -n <path> <fixed args>`,
+# so a sudoers rule can allow exactly this one invocation and nothing else.
+# `-n` means sudo never prompts for a password; it just fails.
+PRIVILEGED_COMMANDS = {"dmidecode"}
+
+
+def get_capabilities() -> dict:
+    """Report which approved commands this machine can actually run."""
+
+    return {
+        "commands": {name: shutil.which(name) is not None for name in COMMAND_PROFILES},
+        "is_root": hasattr(os, "geteuid") and os.geteuid() == 0,
+        "has_sudo": shutil.which("sudo") is not None,
+    }
 
 
 def run_command(
@@ -70,11 +87,22 @@ def run_command(
             error=f"{command} is not installed.",
         )
 
-    args = COMMAND_PROFILES[command]
+    argv = [executable, *COMMAND_PROFILES[command]]
+
+    if command in PRIVILEGED_COMMANDS and os.geteuid() != 0:
+        sudo = shutil.which("sudo")
+
+        if sudo is None:
+            return CommandResult(
+                success=False,
+                error=f"{command} needs root and sudo is not installed.",
+            )
+
+        argv = [sudo, "-n", *argv]
 
     try:
         result = subprocess.run(
-            [executable, *args],
+            argv,
             capture_output=True,
             text=True,
             timeout=timeout,

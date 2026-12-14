@@ -44,7 +44,23 @@ class StorageInfo(HardwareBase):
 
 
 
+class GPUDevice(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    memory_total_mb: int | None = None
+    memory_used_mb: int | None = None
+    memory_free_mb: int | None = None
+    driver_version: str | None = None
+    temperature_c: float | None = None
+    utilization_percent: int | None = None
+
+
 class GPUInfo(HardwareBase):
+    source: str | None = None
+    gpu_count: int | None = None
+    gpus: list[GPUDevice] = Field(default_factory=list)
+    note: str | None = None
     name: str | None = None
     memory_total_mb: int | None = None
     memory_used_mb: int | None = None
@@ -53,6 +69,28 @@ class GPUInfo(HardwareBase):
     temperature_c: float | None = None
     utilization_percent: int | None = None
 
+
+
+class MemoryModule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    locator: str | None = None
+    size_gib: float | None = None
+    type: str | None = None
+    speed: str | None = None
+
+
+class MemorySlotsInfo(HardwareBase):
+    """RAM slot layout. Needs root (dmidecode), so it can be unavailable."""
+
+    slots_total: int | None = None
+    slots_populated: int | None = None
+    slots_empty: int | None = None
+    installed_gib: float | None = None
+    max_capacity_gib: float | None = None
+    max_additional_gib: float | None = None
+    modules: list[MemoryModule] = Field(default_factory=list)
+    note: str | None = None
 
 
 class HardwareSnapshot(BaseModel):

@@ -1,5 +1,5 @@
 
-from app.hardware import cpu, memory, gpu, storage
+from app.hardware import cpu, memory, gpu, memory_slots, storage
 
 
 def get_cpu_info() -> dict:
@@ -10,6 +10,11 @@ def get_cpu_info() -> dict:
 def get_memory_info() -> dict:
     """Retrieve system memory information."""
     return memory.get_memory_info()
+
+
+def get_memory_slots() -> dict:
+    """Retrieve RAM slot layout and maximum capacity (needs root)."""
+    return memory_slots.get_memory_slots()
 
 
 def get_gpu_info() -> dict:
@@ -41,6 +46,7 @@ HARDWARE_TOOLS = {
     "get_cpu_info": get_cpu_info,
     "get_memory_info": get_memory_info,
     "get_gpu_info": get_gpu_info,
+    "get_memory_slots": get_memory_slots,
     "get_storage_info": get_storage_info,
 }
 
@@ -115,10 +121,28 @@ TOOL_DEFINITIONS = [
             "name": "get_gpu_info",
             "description": (
                 "Get GPU hardware information, including GPU name, "
-                "total VRAM capacity in MB, driver version, current "
-                "temperature in Celsius, and current utilization "
-                "percentage. Note that memory_total_mb is total VRAM, "
-                "not currently free VRAM."
+                "total VRAM, driver version, current temperature in "
+                "Celsius, and utilization percentage, for every GPU. "
+                "All memory_*_mb values are in MiB. memory_total_mb is "
+                "total VRAM, not free VRAM. Non-NVIDIA GPUs return the "
+                "name only."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_memory_slots",
+            "description": (
+                "Get RAM slot layout: total slots, empty slots, installed "
+                "modules, and the maximum supported capacity. Use this for "
+                "questions about adding or upgrading RAM. May be "
+                "unavailable without root permission."
             ),
             "parameters": {
                 "type": "object",

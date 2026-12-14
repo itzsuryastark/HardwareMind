@@ -194,3 +194,36 @@ def test_gpu_invalid_output(monkeypatch):
 
     assert result["available"] is False
     assert result["error"] == "Could not parse GPU information."
+
+def test_gpu_two_gpus_do_not_crash(monkeypatch):
+    out = (
+        "NVIDIA GeForce RTX 5070, 12227, 6084, 5749, 620.85.02, 42.77, 0\n"
+        "NVIDIA GeForce RTX 3060, 12288, 100, 12188, 620.85.02, 40.0, 5\n"
+    )
+    monkeypatch.setattr(gpu, "run_command", lambda *a, **k: mock_result(out))
+
+    result = gpu.get_gpu_info()
+
+    assert result["available"] is True
+    assert result["gpu_count"] == 2
+    assert result["name"] == "NVIDIA GeForce RTX 5070"
+    assert result["gpus"][1]["name"] == "NVIDIA GeForce RTX 3060"
+
+
+def test_gpu_falls_back_to_lspci_for_amd(monkeypatch):
+    def fake(command, *a, **k):
+        if command == "nvidia-smi":
+            return mock_result("", success=False, error="nvidia-smi is not installed.")
+        return mock_result(
+            "00:02.0 Host bridge: Foo\n"
+            "06:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Navi 22\n"
+        )
+
+    monkeypatch.setattr(gpu, "run_command", fake)
+
+    result = gpu.get_gpu_info()
+
+    assert result["available"] is True
+    assert result["source"] == "lspci"
+    assert "Navi 22" in result["name"]
+    assert "cannot" in result["note"]

@@ -189,7 +189,7 @@ def test_tool_call_limit_enforced(monkeypatch):
     tool_calls = [
         {
             "function": {
-                "name": "get_cpu_info",
+                "name": "get_memory_info",
                 "arguments": {},
             }
         }
@@ -221,3 +221,116 @@ def test_tool_call_limit_enforced(monkeypatch):
 
     assert execution_count == agent.MAX_TOOL_CALLS
     assert "tool-call limit" in result
+
+
+# ---- session memory, retry and caching ----
+
+def _tool_call(name):
+    return {"function": {"name": name, "arguments": {}}}
+
+
+def test_session_keeps_context_between_questions(monkeypatch):
+    seen = []
+
+    def fake_chat(messages, tools):
+        seen.append([m.get("content") for m in messages])
+        return {"message": {"role": "assistant", "content": "Done."}}
+
+    monkeypatch.setattr(agent, "chat", fake_chat)
+
+    session = agent.HardwareMindSession()
+    session.ask("How much RAM do I have?")
+    session.ask("And what about the GPU?")
+
+    assert "How much RAM do I have?" in seen[1]
+    assert "And what about the GPU?" in seen[1]
+
+
+def test_incomplete_reply_is_nudged_to_use_tools(monkeypatch):
+    responses = [
+        {"message": {"role": "assistant",
+                     "content": "I'll begin by retrieving your CPU information. Please wait..."}},
+        {"message": {"role": "assistant", "tool_calls": [_tool_call("get_cpu_info")]}},
+        {"message": {"role": "assistant", "content": "You have an AMD Ryzen 7 5800X."}},
+    ]
+    sent = []
+
+    def fake_chat(messages, tools):
+        sent.append(list(messages))
+        return responses.pop(0)
+
+    monkeypatch.setattr(agent, "chat", fake_chat)
+    monkeypatch.setattr(
+        agent, "execute_hardware_tool",
+        lambda name: {"success": True, "data": {"model": "AMD Ryzen 7 5800X"}},
+    )
+
+    result = agent.ask_hardwaremind("What AI/ML workloads can I run?")
+
+    assert "Ryzen 7 5800X" in result
+    assert sent[1][-1] == {"role": "user", "content": agent.NUDGE_MESSAGE}
+
+
+def test_nudges_are_limited(monkeypatch):
+    calls = 0
+
+    def fake_chat(messages, tools):
+        nonlocal calls
+        calls += 1
+        return {"message": {"role": "assistant", "content": "Let me check that..."}}
+
+    monkeypatch.setattr(agent, "chat", fake_chat)
+
+    result = agent.ask_hardwaremind("Anything?")
+
+    assert calls == agent.MAX_NUDGES + 1
+    assert "Let me check" in result
+
+
+def test_looks_incomplete():
+    assert agent.looks_incomplete("Now, let me check the storage usage…")
+    assert agent.looks_incomplete("")
+    assert not agent.looks_incomplete("You have 32 GiB of RAM, 24 GiB available.")
+
+
+def test_static_tools_are_cached_but_live_tools_are_not(monkeypatch):
+    runs = []
+
+    def fake_execute(name):
+        runs.append(name)
+        return {"success": True, "data": {}}
+
+    script = [
+        {"message": {"role": "assistant",
+                     "tool_calls": [_tool_call("get_cpu_info"), _tool_call("get_gpu_info")]}},
+        {"message": {"role": "assistant", "content": "First answer."}},
+        {"message": {"role": "assistant",
+                     "tool_calls": [_tool_call("get_cpu_info"), _tool_call("get_gpu_info")]}},
+        {"message": {"role": "assistant", "content": "Second answer."}},
+    ]
+
+    monkeypatch.setattr(agent, "chat", lambda messages, tools: script.pop(0))
+    monkeypatch.setattr(agent, "execute_hardware_tool", fake_execute)
+
+    session = agent.HardwareMindSession()
+    session.ask("CPU and GPU?")
+    session.ask("Again please.")
+
+    assert runs == ["get_cpu_info", "get_gpu_info", "get_gpu_info"]
+
+
+def test_limit_leaves_history_valid(monkeypatch):
+    calls = [_tool_call("get_memory_info") for _ in range(agent.MAX_TOOL_CALLS + 1)]
+    monkeypatch.setattr(
+        agent, "chat",
+        lambda messages, tools: {"message": {"role": "assistant", "tool_calls": calls}},
+    )
+    monkeypatch.setattr(
+        agent, "execute_hardware_tool", lambda n: {"success": True, "data": {}}
+    )
+
+    session = agent.HardwareMindSession()
+    session.ask("Everything.")
+
+    tool_msgs = [m for m in session.messages if m.get("role") == "tool"]
+    assert len(tool_msgs) == agent.MAX_TOOL_CALLS + 1

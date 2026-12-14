@@ -8,7 +8,7 @@ from rich.table import Table
 from rich.prompt import Prompt
 
 from app.hardware.collector import get_hardware_snapshot
-from app.llm.agent import ask_hardwaremind
+from app.llm.agent import HardwareMindSession, ask_hardwaremind
 
 
 app = typer.Typer(
@@ -76,6 +76,8 @@ def interactive_mode() -> None:
         "[dim]Type 'exit' or 'quit' to close HardwareMind.[/dim]\n"
     )
 
+    session = HardwareMindSession()
+
     while True:
         try:
             question = Prompt.ask("[bold cyan]HardwareMind[/bold cyan]")
@@ -93,7 +95,7 @@ def interactive_mode() -> None:
                 "[cyan]HardwareMind is thinking...[/cyan]",
                 spinner="dots",
             ):
-                answer = ask_hardwaremind(question)
+                answer = session.ask(question)
 
             console.print(
                 Panel(
