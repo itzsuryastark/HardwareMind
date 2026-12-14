@@ -151,7 +151,7 @@ NVIDIA GPU monitoring requires compatible NVIDIA drivers and `nvidia-smi`. GPU i
 ### 1. Clone the repository
 
 ```bash
-git clone <YOUR_GITHUB_REPOSITORY_URL>
+git clone https://github.com/itzsuryastark/HardwareMind
 cd HardwareMind
 ```
 
