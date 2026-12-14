@@ -334,3 +334,25 @@ def test_limit_leaves_history_valid(monkeypatch):
 
     tool_msgs = [m for m in session.messages if m.get("role") == "tool"]
     assert len(tool_msgs) == agent.MAX_TOOL_CALLS + 1
+
+
+def test_let_me_know_is_not_incomplete():
+    assert not agent.looks_incomplete("You have 32 GiB of RAM. Let me know if you need more!")
+
+
+def test_permission_claim_without_slots_tool_is_nudged(monkeypatch):
+    script = [
+        {"message": {"role": "assistant", "content": "That needs root permission."}},
+        {"message": {"role": "assistant", "tool_calls": [_tool_call("get_memory_slots")]}},
+        {"message": {"role": "assistant", "content": "You have 2 sticks installed."}},
+    ]
+    monkeypatch.setattr(agent, "chat", lambda messages, tools: script.pop(0))
+    monkeypatch.setattr(
+        agent, "execute_hardware_tool", lambda n: {"success": True, "data": {}}
+    )
+
+    assert agent.ask_hardwaremind("How many RAM sticks?") == "You have 2 sticks installed."
+
+
+def test_prompt_does_not_claim_missing_root():
+    assert "not running as root" not in agent.build_system_prompt()

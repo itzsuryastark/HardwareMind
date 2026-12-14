@@ -1,0 +1,102 @@
+diff --git a/app/llm/agent.py b/app/llm/agent.py
+index 4021e71..c123350 100644
+--- a/app/llm/agent.py
++++ b/app/llm/agent.py
+@@ -29,7 +29,9 @@ Rules:
+   and free VRAM. Do not add them up yourself.
+ - GPU memory, temperature and utilization are live readings.
+ - zram is compressed RAM, not physical storage.
+-- For "can I add RAM" questions use get_memory_slots and report its numbers.
++- Questions about RAM sticks, slots, DIMMs, or adding/upgrading RAM:
++  you MUST call get_memory_slots first. Never decide on your own that
++  something needs root; only a tool result can say it is unavailable.
+ - Use simple, beginner-friendly language.
+ """
+ 
+@@ -42,13 +44,20 @@ MAX_HISTORY_MESSAGES = 30
+ # Live readings (RAM use, GPU load) are always re-measured.
+ STATIC_TOOLS = {"get_cpu_info", "get_storage_info", "get_memory_slots"}
+ 
++SLOTS_NUDGE = (
++    "You mentioned permissions, but get_memory_slots has not been called. "
++    "Call it now and report exactly what it returns."
++)
++
++_PERMISSION_CLAIM = re.compile(r"\b(root|sudo|permission)", re.IGNORECASE)
++
+ NUDGE_MESSAGE = (
+     "You have not finished. Call the tools you need now, then give the "
+     "complete final answer. Do not describe what you will do next."
+ )
+ 
+ _PROMISE = re.compile(
+-    r"\b(let me|let's|i'?ll|i will|i'?m going to|i am going to|"
++    r"\b(let me(?! know)|let's|i'?ll|i will|i'?m going to|i am going to|"
+     r"please wait|one moment|next,? i)\b",
+     re.IGNORECASE,
+ )
+@@ -84,12 +93,6 @@ def build_system_prompt() -> str:
+             + ". Information that needs them cannot be determined."
+         )
+ 
+-    if not caps["is_root"]:
+-        lines.append(
+-            "HardwareMind is not running as root. RAM slot details need "
+-            "a sudoers rule and may be unavailable."
+-        )
+-
+     return "\n\n".join(lines)
+ 
+ 
+@@ -174,6 +177,21 @@ class HardwareMindSession:
+                 if not isinstance(content, str) or not content.strip():
+                     return "I couldn't generate a response."
+ 
++                slots_called = any(
++                    m.get("tool_name") == "get_memory_slots"
++                    for m in self.messages
++                    if m.get("role") == "tool"
++                )
++
++                if (
++                    _PERMISSION_CLAIM.search(content)
++                    and not slots_called
++                    and nudges < MAX_NUDGES
++                ):
++                    nudges += 1
++                    self.messages.append({"role": "user", "content": SLOTS_NUDGE})
++                    continue
++
+                 if looks_incomplete(content) and nudges < MAX_NUDGES:
+                     nudges += 1
+                     self.messages.append(
+diff --git a/tests/test_agent.py b/tests/test_agent.py
+index 6b5818d..e9cd163 100644
+--- a/tests/test_agent.py
++++ b/tests/test_agent.py
+@@ -334,3 +334,25 @@ def test_limit_leaves_history_valid(monkeypatch):
+ 
+     tool_msgs = [m for m in session.messages if m.get("role") == "tool"]
+     assert len(tool_msgs) == agent.MAX_TOOL_CALLS + 1
++
++
++def test_let_me_know_is_not_incomplete():
++    assert not agent.looks_incomplete("You have 32 GiB of RAM. Let me know if you need more!")
++
++
++def test_permission_claim_without_slots_tool_is_nudged(monkeypatch):
++    script = [
++        {"message": {"role": "assistant", "content": "That needs root permission."}},
++        {"message": {"role": "assistant", "tool_calls": [_tool_call("get_memory_slots")]}},
++        {"message": {"role": "assistant", "content": "You have 2 sticks installed."}},
++    ]
++    monkeypatch.setattr(agent, "chat", lambda messages, tools: script.pop(0))
++    monkeypatch.setattr(
++        agent, "execute_hardware_tool", lambda n: {"success": True, "data": {}}
++    )
++
++    assert agent.ask_hardwaremind("How many RAM sticks?") == "You have 2 sticks installed."
++
++
++def test_prompt_does_not_claim_missing_root():
++    assert "not running as root" not in agent.build_system_prompt()

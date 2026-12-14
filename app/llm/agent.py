@@ -29,7 +29,9 @@ Rules:
   and free VRAM. Do not add them up yourself.
 - GPU memory, temperature and utilization are live readings.
 - zram is compressed RAM, not physical storage.
-- For "can I add RAM" questions use get_memory_slots and report its numbers.
+- Questions about RAM sticks, slots, DIMMs, or adding/upgrading RAM:
+  you MUST call get_memory_slots first. Never decide on your own that
+  something needs root; only a tool result can say it is unavailable.
 - Use simple, beginner-friendly language.
 """
 
@@ -42,13 +44,20 @@ MAX_HISTORY_MESSAGES = 30
 # Live readings (RAM use, GPU load) are always re-measured.
 STATIC_TOOLS = {"get_cpu_info", "get_storage_info", "get_memory_slots"}
 
+SLOTS_NUDGE = (
+    "You mentioned permissions, but get_memory_slots has not been called. "
+    "Call it now and report exactly what it returns."
+)
+
+_PERMISSION_CLAIM = re.compile(r"\b(root|sudo|permission)", re.IGNORECASE)
+
 NUDGE_MESSAGE = (
     "You have not finished. Call the tools you need now, then give the "
     "complete final answer. Do not describe what you will do next."
 )
 
 _PROMISE = re.compile(
-    r"\b(let me|let's|i'?ll|i will|i'?m going to|i am going to|"
+    r"\b(let me(?! know)|let's|i'?ll|i will|i'?m going to|i am going to|"
     r"please wait|one moment|next,? i)\b",
     re.IGNORECASE,
 )
@@ -82,12 +91,6 @@ def build_system_prompt() -> str:
             "Commands NOT installed on this machine: "
             + ", ".join(missing)
             + ". Information that needs them cannot be determined."
-        )
-
-    if not caps["is_root"]:
-        lines.append(
-            "HardwareMind is not running as root. RAM slot details need "
-            "a sudoers rule and may be unavailable."
         )
 
     return "\n\n".join(lines)
@@ -173,6 +176,21 @@ class HardwareMindSession:
 
                 if not isinstance(content, str) or not content.strip():
                     return "I couldn't generate a response."
+
+                slots_called = any(
+                    m.get("tool_name") == "get_memory_slots"
+                    for m in self.messages
+                    if m.get("role") == "tool"
+                )
+
+                if (
+                    _PERMISSION_CLAIM.search(content)
+                    and not slots_called
+                    and nudges < MAX_NUDGES
+                ):
+                    nudges += 1
+                    self.messages.append({"role": "user", "content": SLOTS_NUDGE})
+                    continue
 
                 if looks_incomplete(content) and nudges < MAX_NUDGES:
                     nudges += 1
